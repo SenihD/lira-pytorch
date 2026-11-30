@@ -1,106 +1,71 @@
-# Likelihood Ration Attack (LiRA) in PyTorch
+# LiRA in PyTorch for malware image datasets
 
-This repository contains the implementation of the original [LiRA](https://github.com/tensorflow/privacy/tree/master/research/mi_lira_2021) using PyTorch. CIFAR-10, MalIMG, and MalNet datasets are implemented for the attack. To run the code, first create an environment with the `env.yml` file. Then run the following command to train the models and run the LiRA attack:
+This is a fork of [orientino/lira-pytorch](https://github.com/orientino/lira-pytorch), a PyTorch implementation of the Likelihood Ratio Attack (LiRA) from Carlini et al., [*Membership Inference Attacks From First Principles*](https://arxiv.org/abs/2112.03570) (IEEE S&P 2022). The attack code, the CIFAR-10 setup and the CIFAR-10 figures come from upstream.
+
+I adapted it to two malware image datasets, MalImg and MalNet, as part of an undergraduate research project on membership inference in federated malware classifiers at Koç University (June–November 2026, supervisor Asst. Prof. Emre Gürsoy).
+
+## What I changed
+
+- **Datasets.** `train.py`, `inference.py` and `score.py` take `--dataset {cifar10,malimg,malnet}` and an optional `--dataset_path`. MalImg and MalNet are read with `ImageFolder`, and the number of classes is taken from the data instead of being fixed at 10.
+- **Data loading.** `dataset_utils.py` resolves every dataset under `data/` and downloads MalNet (`malnet_resized_32x256`, from Google Drive via `gdown`) on first use.
+- **Pipeline.** `run.sh` is one script for all three datasets: it prepares the data, trains the shadow models, then runs inference, scoring and plotting.
+- **Outputs.** Results are saved per dataset (`exp/<dataset>/`, `fprtpr_<dataset>.png`).
+- **Environment.** `env.yml` moved to Python 3.10, added `gdown`, and pins `setuptools` to avoid a `pkg_resources` error. Training falls back to CPU when neither CUDA nor MPS is available.
+
+The `federated-learning` branch adds FedAvg shadow training (`train.py --federated`, `run_federated.sh`).
+
+## Setup
 
 ```bash
 conda env create -f env.yml
 conda activate lira_env
+```
+
+`env.yml` is set up for Apple Silicon. On an NVIDIA machine, add the `nvidia` channel and `pytorch-cuda=11.8` as noted in the file.
+
+Data locations:
+
+| Dataset  | Folder                         | How to get it |
+|----------|--------------------------------|---------------|
+| CIFAR-10 | `data/cifar`                   | downloaded by torchvision |
+| MalImg   | `data/malimg/train`, `data/malimg/test` | place it yourself, one folder per malware family |
+| MalNet   | `data/malnet_resized_32x256`   | downloaded on first run |
+
+## Running
+
+Set `DATASET` (`cifar10`, `malimg` or `malnet`), `EPOCHS`, `N_SHADOWS` and `N_QUERIES` at the top of `run.sh`, then:
+
+```bash
 ./run.sh
 ```
 
-The output will generate and store a log-scale FPR-TPR curve as `./fprtpr.png` with the TPR@0.1%FPR in the output log.
+The steps can also be run one by one, for example for MalImg:
 
-All datasets now resolve from the repository's shared `data/` directory by default. CIFAR-10 uses `data/cifar`, MalImg uses `data/malimg`, and MalNet uses `data/malnet_resized_32x256` (or a custom path you pass with `--dataset_path`).
-
-To use the MalNet dataset, run the pipeline with `--dataset malnet`. The first run will download the archive from Google Drive into the repository's `data/` directory and extract it to `data/malnet_resized_32x256`.
-
-## Results on MalIMG
-
-Using 16 shadow models trained with `ResNet18 for 100 epochs with 18 augmented queries`:
-
-![roc](figures/fprtpr_resnet18_malimg.png)
-
-```
-Attack Ours (online)
-   AUC 0.5549, Accuracy 0.5371, TPR@0.1%FPR of 0.0030
-Attack Ours (online, fixed variance)
-   AUC 0.5567, Accuracy 0.5381, TPR@0.1%FPR of 0.0129
-Attack Ours (offline)
-   AUC 0.5233, Accuracy 0.5204, TPR@0.1%FPR of 0.0033
-Attack Ours (offline, fixed variance)
-   AUC 0.5205, Accuracy 0.5210, TPR@0.1%FPR of 0.0074
-Attack Global threshold
-   AUC 0.5282, Accuracy 0.5285, TPR@0.1%FPR of 0.0011
+```bash
+python train.py --dataset malimg --epochs 100 --shadow_id 0 --n_shadows 16   # repeat for shadow_id 0..15
+python inference.py --dataset malimg --n_queries 2
+python score.py --dataset malimg
+python plot.py --dataset malimg
 ```
 
-## Results on CIFAR10
+Each shadow model is saved in `exp/<dataset>/<shadow_id>/` (`model.pt`, `keep.npy`, then `logits.npy` and `scores.npy`). `plot.py` prints AUC, accuracy and TPR at 0.1% FPR for each attack variant and saves the log-scale ROC curve as `fprtpr_<dataset>.png`.
 
-Using 16 shadow models trained with `ResNet18 and 2 augmented queries`:
+## Results
 
-![roc](figures/fprtpr_resnet18.png)
-```
-Attack Ours (online)
-   AUC 0.6548, Accuracy 0.6015, TPR@0.1%FPR of 0.0068
-Attack Ours (online, fixed variance)
-   AUC 0.6700, Accuracy 0.6042, TPR@0.1%FPR of 0.0464
-Attack Ours (offline)
-   AUC 0.5250, Accuracy 0.5353, TPR@0.1%FPR of 0.0041
-Attack Ours (offline, fixed variance)
-   AUC 0.5270, Accuracy 0.5380, TPR@0.1%FPR of 0.0192
-Attack Global threshold
-   AUC 0.5948, Accuracy 0.5869, TPR@0.1%FPR of 0.0006
-```
+ResNet18, 16 shadow models. AUC values are in the legends.
 
-Using 16 shadow models trained with `WideResNet28-10 and 2 augmented queries`:
+**MalImg** (100 epochs, images resized to 32×32; the code now resizes MalImg to 224×224):
 
-![roc](figures/fprtpr_wideresnet.png)
-```
-Attack Ours (online)
-   AUC 0.6834, Accuracy 0.6152, TPR@0.1%FPR of 0.0240
-Attack Ours (online, fixed variance)
-   AUC 0.7017, Accuracy 0.6240, TPR@0.1%FPR of 0.0704
-Attack Ours (offline)
-   AUC 0.5621, Accuracy 0.5649, TPR@0.1%FPR of 0.0140
-Attack Ours (offline, fixed variance)
-   AUC 0.5698, Accuracy 0.5628, TPR@0.1%FPR of 0.0370
-Attack Global threshold
-   AUC 0.6016, Accuracy 0.5977, TPR@0.1%FPR of 0.0013
-```
+![MalImg ROC](figures/fprtpr_resnet18_malimg.png)
 
-## Folder structure
+**MalNet** (`malnet_resized_32x256` resized to 32×32, 50 epochs, 2 queries):
 
-Below is the repository's current top-level folder structure and a short description of each entry. This should help navigate the project and locate scripts, experiments, and results.
+![MalNet ROC](figures/fprtpr_malnet.png)
 
-```
-lira-pytorch/
-├── exp/                    # experiment outputs and checkpoints
-│   ├── cifar10/            # CIFAR-10 experiment runs (subfolders per run)
-│   │   ├── 0/
-│   │   └── 1/
-│   └── malimg/             # MalImg experiment runs (subfolders per run)
-│       ├── 0/
-│       ├── 1/
-│       ├── 2/
-│       └── 3/
-├── figures/                # pre-generated figures (ROC / curves)
-│   ├── fprtpr_resnet18.png
-│   ├── fprtpr_resnet18_malimg.png
-│   └── fprtpr_wideresnet.png
-├── dataset_utils.py        # dataset loading / preprocessing helpers
-├── train.py                # training script for models and shadows
-├── inference.py            # run inference / LiRA attack pipeline
-├── score.py                # scoring / evaluation utilities
-├── plot.py                 # plotting utilities
-├── wide_resnet.py          # WideResNet model definition
-├── run.sh                  # convenience script to run full pipeline
-├── env.yml                 # conda environment specification
-├── README.md               # this file
-├── LICENSE
-├── .gitignore
-└── (other scripts and images)
-```
+The CIFAR-10 figures in `figures/` (`fprtpr_resnet18.png`, `fprtpr_wideresnet.png`) are from upstream.
 
-Notes:
-- Datasets are expected to be resolved from a top-level `data/` directory by default (see above sections describing dataset paths). If `data/` is not present in the repository, create it at the top level and place dataset folders as required (e.g., `data/cifar`, `data/malimg`, `data/malnet_resized_32x256`) or use the `--dataset_path` option where supported.
-- The `exp/` directory contains per-run outputs (checkpoints, logs, attack results). Each numeric subfolder corresponds to an experimental run.
-- Add or update entries here if the folder layout changes in the future so the README stays accurate.
+The MalImg and MalNet transforms have no random augmentation, so the queries in `inference.py` are identical; `--n_queries` only adds augmentation for CIFAR-10.
+
+## License
+
+Apache 2.0, as in upstream.
