@@ -54,6 +54,8 @@ Each shadow model is saved in `exp/<dataset>/<shadow_id>/` (`model.pt`, `keep.np
 
 ResNet18, 16 shadow models. AUC values are in the legends.
 
+On MalNet the online LiRA attack reaches an AUC of 0.724; on MalImg it stays close to chance (0.555).
+
 **MalImg** (100 epochs, images resized to 32×32; the code now resizes MalImg to 224×224):
 
 ![MalImg ROC](figures/fprtpr_resnet18_malimg.png)
